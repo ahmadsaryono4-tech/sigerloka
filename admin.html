@@ -12,9 +12,10 @@
 <section id="loginCard" class="card" style="max-width:480px;margin:35px auto"><h1>Login Admin</h1><p class="muted">Masuk menggunakan email dan password akun admin SigerLoka.</p><form id="loginForm"><label>Email admin</label><input id="email" type="email" autocomplete="username" required placeholder="email@contoh.com"><label>Password</label><input id="password" type="password" autocomplete="current-password" required placeholder="Password akun admin"><p><button type="submit" id="loginBtn">Masuk ke Dashboard</button></p></form><div id="loginStatus" class="status">Gunakan akun yang UID-nya sudah didaftarkan di tabel admin_users.</div></section>
 <section id="dashboard" class="hidden">
  <div class="card"><h1>Dashboard Admin</h1><p class="muted" id="welcome">Kelola pendaftaran UMKM dan driver SigerLoka.</p><div class="grid"><div class="metric"><span class="muted">Pendaftar UMKM menunggu</span><b id="merchantCount">—</b></div><div class="metric"><span class="muted">Pendaftar driver menunggu</span><b id="driverCount">—</b></div></div><div id="dashStatus" class="status">Memuat data...</div></div>
- <div class="tabs"><button class="active" data-tab="merchants">Verifikasi UMKM</button><button data-tab="drivers">Verifikasi Driver</button><button data-tab="withdrawals">Tarik Saldo</button><button id="refresh" class="secondary">↻ Muat ulang</button></div>
+ <div class="tabs"><button class="active" data-tab="merchants">Verifikasi UMKM</button><button data-tab="drivers">Verifikasi Driver</button><button data-tab="orders">Semua Pesanan</button><button data-tab="withdrawals">Tarik Saldo</button><button id="refresh" class="secondary">↻ Muat ulang</button></div>
  <section id="merchantsPanel" class="card"><h2>Pendaftaran UMKM</h2><div id="merchantList" class="list"></div></section>
  <section id="driversPanel" class="card hidden"><h2>Pendaftaran Driver</h2><div id="driverList" class="list"></div></section>
+ <section id="ordersPanel" class="card hidden"><h2>Semua Pesanan</h2><p class="muted">Daftar pesanan dari seluruh toko di SigerLoka.</p><div id="orderList" class="list"></div></section>
 </section>
  <section id="withdrawalsPanel" class="card hidden"><h2>Permintaan Tarik Saldo</h2><p class="muted">Periksa rekening dan nominal. Tandai berhasil hanya setelah transfer bank benar-benar dilakukan.</p><div id="withdrawalList" class="list"></div></section>
 </section>
@@ -50,9 +51,25 @@ async function loadWithdrawals(){
  card.append(info,actions);target.append(card);
  });
 }
+async function loadOrders(){
+ const target=$('orderList');target.replaceChildren();
+ const {data,error}=await sb.from('orders').select('id,order_number,subtotal,delivery_fee,service_fee,grand_total,payment_method,payment_status,order_status,delivery_address,created_at,merchant_id,customer_id,driver_id').order('created_at',{ascending:false}).limit(100);
+ if(error){const e=document.createElement('div');e.className='status error';e.textContent='Gagal memuat pesanan: '+error.message;target.append(e);return}
+ if(!data?.length){const e=document.createElement('div');e.className='empty';e.textContent='Belum ada pesanan.';target.append(e);return}
+ const ids=data.map(o=>o.id);const {data:items,error:itemError}=await sb.from('order_items').select('order_id,product_name,quantity,line_total').in('order_id',ids);
+ if(itemError){const e=document.createElement('div');e.className='status error';e.textContent='Pesanan terbaca, tetapi rincian produk gagal dimuat: '+itemError.message;target.append(e);return}
+ data.forEach(o=>{
+  const card=document.createElement('article');card.className='item';card.style.gridTemplateColumns='1fr';
+  const h=document.createElement('h3');h.textContent=(o.order_number||o.id)+' — '+(o.order_status||'—');card.append(h);
+  const detail=document.createElement('div');detail.className='details';
+  const products=(items||[]).filter(x=>x.order_id===o.id).map(x=>`${x.product_name} × ${x.quantity} (Rp${Number(x.line_total||0).toLocaleString('id-ID')})`).join(', ');
+  detail.textContent=`Tanggal: ${new Date(o.created_at).toLocaleString('id-ID')} | Pembayaran: ${o.payment_method} / ${o.payment_status} | Produk: ${products||'—'} | Subtotal: Rp${Number(o.subtotal||0).toLocaleString('id-ID')} | Ongkir: Rp${Number(o.delivery_fee||0).toLocaleString('id-ID')} | Biaya layanan: Rp${Number(o.service_fee||0).toLocaleString('id-ID')} | Total: Rp${Number(o.grand_total||0).toLocaleString('id-ID')} | Alamat: ${o.delivery_address||'—'} | Customer ID: ${o.customer_id||'—'} | Merchant ID: ${o.merchant_id||'—'} | Driver ID: ${o.driver_id||'Belum ditugaskan'}`;
+  card.append(detail);target.append(card);
+ });
+}
 async function checkSession(){const {data:{session}}=await sb.auth.getSession();if(!session){showPanel('login');return}const {data,error}=await sb.rpc('is_sigerloka_admin');if(error||data!==true){await sb.auth.signOut();showPanel('login');msg($('loginStatus'),'Akun ini belum memiliki akses admin. Periksa UID di tabel admin_users.','error');return}showPanel('dashboard');$('welcome').textContent='Login sebagai '+(session.user.email||'admin')+'.';await loadData();await loadWithdrawals()}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('loginBtn');btn.disabled=true;msg($('loginStatus'),'Memeriksa akun...');const {error}=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});btn.disabled=false;if(error){msg($('loginStatus'),'Login gagal: '+error.message,'error');return}await checkSession()});
-$('logout').addEventListener('click',async()=>{await sb.auth.signOut();showPanel('login');msg($('loginStatus'),'Kamu sudah keluar.','ok')});$('refresh').addEventListener('click',async()=>{await loadData();await loadWithdrawals()});
-document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));$('merchantsPanel').classList.toggle('hidden',b.dataset.tab!=='merchants');$('driversPanel').classList.toggle('hidden',b.dataset.tab!=='drivers');$('withdrawalsPanel').classList.toggle('hidden',b.dataset.tab!=='withdrawals');if(b.dataset.tab==='withdrawals')loadWithdrawals()}));
+$('logout').addEventListener('click',async()=>{await sb.auth.signOut();showPanel('login');msg($('loginStatus'),'Kamu sudah keluar.','ok')});$('refresh').addEventListener('click',async()=>{await loadData();await loadWithdrawals();if(!$('ordersPanel').classList.contains('hidden'))await loadOrders()});
+document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));$('merchantsPanel').classList.toggle('hidden',b.dataset.tab!=='merchants');$('driversPanel').classList.toggle('hidden',b.dataset.tab!=='drivers');$('ordersPanel').classList.toggle('hidden',b.dataset.tab!=='orders');$('withdrawalsPanel').classList.toggle('hidden',b.dataset.tab!=='withdrawals');if(b.dataset.tab==='withdrawals')loadWithdrawals();if(b.dataset.tab==='orders')loadOrders()}));
 await checkSession();
 </script></body></html>
