@@ -12,10 +12,32 @@
 <section id="loginCard" class="card" style="max-width:480px;margin:35px auto"><h1>Login Admin</h1><p class="muted">Masuk menggunakan email dan password akun admin SigerLoka.</p><form id="loginForm"><label>Email admin</label><input id="email" type="email" autocomplete="username" required placeholder="email@contoh.com"><label>Password</label><input id="password" type="password" autocomplete="current-password" required placeholder="Password akun admin"><p><button type="submit" id="loginBtn">Masuk ke Dashboard</button></p></form><div id="loginStatus" class="status">Gunakan akun yang UID-nya sudah didaftarkan di tabel admin_users.</div></section>
 <section id="dashboard" class="hidden">
  <div class="card"><h1>Dashboard Admin</h1><p class="muted" id="welcome">Kelola pendaftaran UMKM dan driver SigerLoka.</p><div class="grid"><div class="metric"><span class="muted">Pendaftar UMKM menunggu</span><b id="merchantCount">—</b></div><div class="metric"><span class="muted">Pendaftar driver menunggu</span><b id="driverCount">—</b></div></div><div id="dashStatus" class="status">Memuat data...</div></div>
- <div class="tabs"><button class="active" data-tab="merchants">Verifikasi UMKM</button><button data-tab="drivers">Verifikasi Driver</button><button data-tab="orders">Semua Pesanan</button><button data-tab="withdrawals">Tarik Saldo</button><button id="refresh" class="secondary">↻ Muat ulang</button></div>
+ <div class="tabs"><button class="active" data-tab="merchants">Verifikasi UMKM</button><button data-tab="drivers">Verifikasi Driver</button><button data-tab="orders">Semua Pesanan</button><button data-tab="finance">Laporan Keuangan</button><button data-tab="withdrawals">Tarik Saldo</button><button id="refresh" class="secondary">↻ Muat ulang</button></div>
  <section id="merchantsPanel" class="card"><h2>Pendaftaran UMKM</h2><div id="merchantList" class="list"></div></section>
  <section id="driversPanel" class="card hidden"><h2>Pendaftaran Driver</h2><div id="driverList" class="list"></div></section>
  <section id="ordersPanel" class="card hidden"><h2>Semua Pesanan</h2><p class="muted">Daftar pesanan dari seluruh toko di SigerLoka.</p><div id="orderList" class="list"></div></section>
+ <section id="financePanel" class="card hidden">
+  <h2>Laporan Keuangan</h2>
+  <p class="muted">Perhitungan hanya memasukkan pesanan dengan status selesai dan pembayaran sudah dibayar. Pesanan COD yang belum selesai tidak dihitung sebagai pendapatan.</p>
+  <div class="actions" style="margin:12px 0"><button id="financeRefresh" class="secondary">↻ Perbarui laporan</button></div>
+  <div id="financeStatus" class="status">Memuat laporan...</div>
+  <div class="grid">
+   <div class="metric"><span class="muted">Transaksi berhasil</span><b id="finCount">0</b></div>
+   <div class="metric"><span class="muted">Total nilai transaksi</span><b id="finGross">Rp0</b></div>
+   <div class="metric"><span class="muted">Komisi UMKM (3%)</span><b id="finMerchantCommission">Rp0</b></div>
+   <div class="metric"><span class="muted">Komisi driver (3%)</span><b id="finDriverCommission">Rp0</b></div>
+   <div class="metric"><span class="muted">Biaya layanan pembeli</span><b id="finServiceFee">Rp0</b></div>
+   <div class="metric"><span class="muted">Total pendapatan kotor SigerLoka</span><b id="finPlatformRevenue">Rp0</b></div>
+   <div class="metric"><span class="muted">Hak bersih UMKM</span><b id="finMerchantNet">Rp0</b></div>
+   <div class="metric"><span class="muted">Hak bersih driver</span><b id="finDriverNet">Rp0</b></div>
+  </div>
+  <p class="muted" style="margin-top:14px">Catatan: pendapatan kotor SigerLoka adalah jumlah komisi UMKM + komisi driver + biaya layanan. Ini belum dikurangi biaya operasional, pajak, atau biaya pembayaran.</p>
+  <h2 style="margin-top:24px">Pesanan belum menjadi pendapatan</h2>
+  <div class="grid">
+   <div class="metric"><span class="muted">Pesanan belum dibayar / belum selesai</span><b id="finUnsettledCount">0</b></div>
+   <div class="metric"><span class="muted">Nilai pesanan belum dibayar / belum selesai</span><b id="finUnsettledValue">Rp0</b></div>
+  </div>
+ </section>
 </section>
  <section id="withdrawalsPanel" class="card hidden"><h2>Permintaan Tarik Saldo</h2><p class="muted">Periksa rekening dan nominal. Tandai berhasil hanya setelah transfer bank benar-benar dilakukan.</p><div id="withdrawalList" class="list"></div></section>
 </section>
@@ -67,9 +89,36 @@ async function loadOrders(){
   card.append(detail);target.append(card);
  });
 }
+
+function rupiah(v){return 'Rp'+Number(v||0).toLocaleString('id-ID')}
+async function loadFinance(){
+ const status=$('financeStatus');msg(status,'Menghitung laporan keuangan...');
+ const {data,error}=await sb.from('orders').select('id,subtotal,delivery_fee,service_fee,product_commission,delivery_commission,merchant_net,driver_net,platform_total,grand_total,payment_status,order_status');
+ if(error){msg(status,'Gagal memuat laporan: '+error.message,'error');return}
+ const rows=data||[];
+ const settled=rows.filter(o=>o.payment_status==='paid' && o.order_status==='completed');
+ const unsettled=rows.filter(o=>!(o.payment_status==='paid' && o.order_status==='completed'));
+ const sum=(arr,key)=>arr.reduce((n,o)=>n+Number(o[key]||0),0);
+ const merchantCommission=sum(settled,'product_commission');
+ const driverCommission=sum(settled,'delivery_commission');
+ const serviceFee=sum(settled,'service_fee');
+ const platformRevenue=merchantCommission+driverCommission+serviceFee;
+ const set=(id,val)=>$(id).textContent=val;
+ set('finCount',settled.length.toLocaleString('id-ID'));
+ set('finGross',rupiah(sum(settled,'grand_total')));
+ set('finMerchantCommission',rupiah(merchantCommission));
+ set('finDriverCommission',rupiah(driverCommission));
+ set('finServiceFee',rupiah(serviceFee));
+ set('finPlatformRevenue',rupiah(platformRevenue));
+ set('finMerchantNet',rupiah(sum(settled,'merchant_net')));
+ set('finDriverNet',rupiah(sum(settled,'driver_net')));
+ set('finUnsettledCount',unsettled.length.toLocaleString('id-ID'));
+ set('finUnsettledValue',rupiah(sum(unsettled,'grand_total')));
+ msg(status,`Laporan diperbarui. ${settled.length} transaksi sudah selesai dan dibayar dari ${rows.length} pesanan tercatat.`,'ok');
+}
 async function checkSession(){const {data:{session}}=await sb.auth.getSession();if(!session){showPanel('login');return}const {data,error}=await sb.rpc('is_sigerloka_admin');if(error||data!==true){await sb.auth.signOut();showPanel('login');msg($('loginStatus'),'Akun ini belum memiliki akses admin. Periksa UID di tabel admin_users.','error');return}showPanel('dashboard');$('welcome').textContent='Login sebagai '+(session.user.email||'admin')+'.';await loadData();await loadWithdrawals()}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('loginBtn');btn.disabled=true;msg($('loginStatus'),'Memeriksa akun...');const {error}=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});btn.disabled=false;if(error){msg($('loginStatus'),'Login gagal: '+error.message,'error');return}await checkSession()});
-$('logout').addEventListener('click',async()=>{await sb.auth.signOut();showPanel('login');msg($('loginStatus'),'Kamu sudah keluar.','ok')});$('refresh').addEventListener('click',async()=>{await loadData();await loadWithdrawals();if(!$('ordersPanel').classList.contains('hidden'))await loadOrders()});
-document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));$('merchantsPanel').classList.toggle('hidden',b.dataset.tab!=='merchants');$('driversPanel').classList.toggle('hidden',b.dataset.tab!=='drivers');$('ordersPanel').classList.toggle('hidden',b.dataset.tab!=='orders');$('withdrawalsPanel').classList.toggle('hidden',b.dataset.tab!=='withdrawals');if(b.dataset.tab==='withdrawals')loadWithdrawals();if(b.dataset.tab==='orders')loadOrders()}));
+$('logout').addEventListener('click',async()=>{await sb.auth.signOut();showPanel('login');msg($('loginStatus'),'Kamu sudah keluar.','ok')});$('refresh').addEventListener('click',async()=>{await loadData();await loadWithdrawals();if(!$('ordersPanel').classList.contains('hidden'))await loadOrders();if(!$('financePanel').classList.contains('hidden'))await loadFinance()});$('financeRefresh').addEventListener('click',loadFinance);
+document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));$('merchantsPanel').classList.toggle('hidden',b.dataset.tab!=='merchants');$('driversPanel').classList.toggle('hidden',b.dataset.tab!=='drivers');$('ordersPanel').classList.toggle('hidden',b.dataset.tab!=='orders');$('financePanel').classList.toggle('hidden',b.dataset.tab!=='finance');$('withdrawalsPanel').classList.toggle('hidden',b.dataset.tab!=='withdrawals');if(b.dataset.tab==='withdrawals')loadWithdrawals();if(b.dataset.tab==='orders')loadOrders();if(b.dataset.tab==='finance')loadFinance()}));
 await checkSession();
 </script></body></html>
