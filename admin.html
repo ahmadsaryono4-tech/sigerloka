@@ -29,9 +29,10 @@
    <div class="metric"><span class="muted">Biaya layanan pembeli</span><b id="finServiceFee">Rp0</b></div>
    <div class="metric"><span class="muted">Total pendapatan kotor SigerLoka</span><b id="finPlatformRevenue">Rp0</b></div>
    <div class="metric"><span class="muted">Hak bersih UMKM</span><b id="finMerchantNet">Rp0</b></div>
-   <div class="metric"><span class="muted">Hak bersih driver</span><b id="finDriverNet">Rp0</b></div>
+   <div class="metric"><span class="muted">Penghasilan driver non-COD (masuk dompet)</span><b id="finDriverNet">Rp0</b></div>
+    <div class="metric"><span class="muted">Penghasilan driver COD (diterima tunai)</span><b id="finDriverCodCash">Rp0</b></div>
   </div>
-  <p class="muted" style="margin-top:14px">Catatan: pendapatan kotor SigerLoka adalah jumlah komisi UMKM + komisi driver + biaya layanan. Ini belum dikurangi biaya operasional, pajak, atau biaya pembayaran.</p>
+  <p class="muted" style="margin-top:14px">Catatan: pendapatan kotor SigerLoka adalah jumlah komisi UMKM + komisi driver + biaya layanan. Penghasilan driver non-COD masuk ke dompet dan dapat diajukan penarikan. Penghasilan driver COD diterima tunai oleh driver, bukan saldo dompet. Dana Cadangan COD adalah dana titipan/jaminan driver, bukan pendapatan SigerLoka dan tidak dapat ditarik sebagai penghasilan. Pendapatan kotor belum dikurangi biaya operasional, pajak, atau biaya pembayaran.</p>
   <h2 style="margin-top:24px">Pesanan belum menjadi pendapatan</h2>
   <div class="grid">
    <div class="metric"><span class="muted">Pesanan belum dibayar / belum selesai</span><b id="finUnsettledCount">0</b></div>
@@ -95,7 +96,7 @@ async function loadOrders(){
 function rupiah(v){return 'Rp'+Number(v||0).toLocaleString('id-ID')}
 async function loadFinance(){
  const status=$('financeStatus');msg(status,'Menghitung laporan keuangan...');
- const {data,error}=await sb.from('orders').select('id,subtotal,delivery_fee,service_fee,product_commission,delivery_commission,merchant_net,driver_net,platform_total,grand_total,payment_status,order_status');
+ const {data,error}=await sb.from('orders').select('id,subtotal,delivery_fee,service_fee,product_commission,delivery_commission,merchant_net,driver_net,platform_total,grand_total,payment_method,payment_status,order_status');
  if(error){msg(status,'Gagal memuat laporan: '+error.message,'error');return}
  const rows=data||[];
  const settled=rows.filter(o=>o.payment_status==='paid' && o.order_status==='completed');
@@ -113,7 +114,9 @@ async function loadFinance(){
  set('finServiceFee',rupiah(serviceFee));
  set('finPlatformRevenue',rupiah(platformRevenue));
  set('finMerchantNet',rupiah(sum(settled,'merchant_net')));
- set('finDriverNet',rupiah(sum(settled,'driver_net')));
+ const isCod=o=>String(o.payment_method||'').toLowerCase()==='cod';
+  set('finDriverNet',rupiah(sum(settled.filter(o=>!isCod(o)),'driver_net')));
+  set('finDriverCodCash',rupiah(sum(settled.filter(isCod),'driver_net')));
  set('finUnsettledCount',unsettled.length.toLocaleString('id-ID'));
  set('finUnsettledValue',rupiah(sum(unsettled,'grand_total')));
  msg(status,`Laporan diperbarui. ${settled.length} transaksi sudah selesai dan dibayar dari ${rows.length} pesanan tercatat.`,'ok');
