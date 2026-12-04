@@ -32,7 +32,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const supabase=createClient('https://elvsbqfbootmfedbrvtk.supabase.co','sb_publishable_QizlEF-F8Y-yN7aO9X-vCQ_3qTCAb2T');
 window.supabase=supabase; // Bagikan koneksi ke skrip katalog beranda
 const $=id=>document.getElementById(id);const statusBox=$('dbStatus');
-window.show=id=>{['home','account','cart'].forEach(x=>$(x).classList.toggle('hidden',x!==id));window.scrollTo(0,0)};
+window.show=id=>{['home','account','cart'].forEach(x=>$(x).classList.toggle('hidden',x!==id));if(id==='cart'){initCustomerMap();setTimeout(()=>customerMap&&customerMap.invalidateSize(),220)}window.scrollTo(0,0)};
 window.toggleSignup=v=>{$('signupPanel').classList.toggle('hidden',!v);$('authPanel').classList.toggle('hidden',v);$('signupMessage').innerHTML=''};
 let storeMap=null,storeMarker=null;
 window.initStoreMap=()=>{if(storeMap||!window.L)return;storeMap=L.map('storeMap').setView([-5.429,105.262],13);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(storeMap);storeMap.on('click',e=>setStorePin(e.latlng.lat,e.latlng.lng));setTimeout(()=>storeMap.invalidateSize(),150)};
