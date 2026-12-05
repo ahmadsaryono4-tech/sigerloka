@@ -1,0 +1,10 @@
+{
+  "name": "SigerLoka",
+  "short_name": "SigerLoka",
+  "description": "Marketplace UMKM dan layanan antar lokal",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#176b4b"
+}
